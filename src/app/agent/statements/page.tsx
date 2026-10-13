@@ -33,6 +33,7 @@ const TABS = [
   { key: "transactions", label: "Transactions" },
   { key: "dividends", label: "Dividends" },
   { key: "tax", label: "Tax Certificates" },
+  { key: "registration", label: "Registration Form" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -42,6 +43,7 @@ const SECTION_TITLE: Record<TabKey, string> = {
   transactions: "Transaction Statements",
   dividends: "Dividend Statements",
   tax: "Tax Certificates",
+  registration: "Registration Form",
 };
 
 function ymd(d: Date | null | undefined): string {
@@ -223,13 +225,25 @@ export default async function AgentStatementsPage({
                   pdfHref={
                     tab === "tax"
                       ? undefined
-                      : `/api/agent/statements?code=${encodeURIComponent(selectedCode!)}&type=${tab}`
+                      : tab === "registration"
+                        ? // Opens the form with the print dialog: choose "Save as PDF".
+                          `/api/agent/registration-form?code=${encodeURIComponent(selectedCode!)}&print=1`
+                        : `/api/agent/statements?code=${encodeURIComponent(selectedCode!)}&type=${tab}`
                   }
                 >
                   {tab === "portfolio" && <PortfolioTable rows={holdings} />}
                   {tab === "transactions" && <TransactionsTable rows={txns} />}
                   {tab === "dividends" && <DividendsTable rows={divs} />}
                   {tab === "tax" && <TaxCertificateList rows={certs} />}
+                  {tab === "registration" && (
+                    // The same pages the PDF prints, scaled into the card.
+                    <iframe
+                      title={`Registration form ${selectedCode}`}
+                      src={`/api/agent/registration-form?code=${encodeURIComponent(selectedCode!)}`}
+                      className="block w-full border-0 bg-zinc-200"
+                      style={{ height: "80vh", minHeight: 600 }}
+                    />
+                  )}
                 </StatementCard>
               </>
             )}
