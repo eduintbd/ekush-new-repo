@@ -35,6 +35,7 @@ const FILE_FIELDS: Array<[string, string, string]> = [
   ["nidBack", "NID_BACK", "NID — back"],
   ["tinCert", "TIN_CERT", "e-TIN certificate"],
   ["chequeLeafPhoto", "CHEQUE_LEAF_PHOTO", "Cheque leaf"],
+  ["boAcknowledgement", "BO_ACKNOWLEDGEMENT", "BO acknowledgement"],
   ["nomineePhoto", "NOMINEE_PHOTO", "Nominee photo"],
   ["nomineeNidFront", "NOMINEE_NID_FRONT", "Nominee NID — front"],
   ["nomineeNidBack", "NOMINEE_NID_BACK", "Nominee NID — back"],
@@ -96,6 +97,16 @@ export async function POST(req: NextRequest) {
   if (!name) return Response.json({ ok: false, error: "Investor name is required." }, { status: 400 });
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return Response.json({ ok: false, error: "A valid email is required." }, { status: 400 });
+  }
+  // Optional, as on the portal's registration. Spaces and dashes are
+  // forgiven; anything that is not then exactly 16 digits is refused, because
+  // the BO number is what the CDBL transfer and the DP-40 match on.
+  const boId = s(form, "boAccountNo").replace(/[\s-]/g, "");
+  if (boId && !/^\d{16}$/.test(boId)) {
+    return Response.json(
+      { ok: false, error: "BO account no must be exactly 16 digits (or leave it blank and attach the BO acknowledgement)." },
+      { status: 400 },
+    );
   }
 
   const userId = randomUUID();
@@ -327,14 +338,14 @@ export async function POST(req: NextRequest) {
       await tx.$executeRawUnsafe(
         `INSERT INTO public.investors
            (id, "userId", "investorCode", name, "investorType", "nidNumber", "tinNumber",
-            "dateOfBirth", address, "fatherName", "motherName", "dividendOption",
+            "dateOfBirth", address, "fatherName", "motherName", "dividendOption", "boId",
             "createdAt", "updatedAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now(), now())`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now(), now())`,
         investorId, userId, tempCode, name,
         s(form, "investorType") || "INDIVIDUAL",
         s(form, "nidNumber") || null, s(form, "tinNumber") || null, dob,
         s(form, "presentAddress") || null, s(form, "fatherName") || null,
-        s(form, "motherName") || null, s(form, "dividendOption") || "CASH",
+        s(form, "motherName") || null, s(form, "dividendOption") || "CASH", boId || null,
       );
 
       if (nomineeName) {

@@ -13,6 +13,7 @@ const FILE_FIELDS = [
   ["nidBack", "NID — back"],
   ["tinCert", "e-TIN certificate"],
   ["chequeLeafPhoto", "Cheque leaf"],
+  ["boAcknowledgement", "BO acknowledgement"],
   ["nomineePhoto", "Nominee photo"],
   ["nomineeNidFront", "Nominee NID — front"],
   ["nomineeNidBack", "Nominee NID — back"],
@@ -447,6 +448,14 @@ export default function NewInvestorPage() {
             <Field name="accountNumber" label="Account number" />
             <Field name="routingNumber" label="Routing number" />
             <FileField name="chequeLeafPhoto" label="Cheque leaf (image or PDF)" uploadedName={storedDocs["chequeLeafPhoto"]?.name} onReplace={() => forget("chequeLeafPhoto")} />
+          </Section>
+
+          {/* Same as the portal's own registration: the 16-digit BO number
+              and/or the BO acknowledgement receipt. Both land on the investor
+              record and print on the registration form. */}
+          <Section title="BO account (optional)">
+            <Field name="boAccountNo" label="BO account no (16 digits)" />
+            <FileField name="boAcknowledgement" label="BO acknowledgement (image or PDF)" uploadedName={storedDocs["boAcknowledgement"]?.name} onReplace={() => forget("boAcknowledgement")} />
           </Section>
 
           <Section title="Nominee (optional)">
