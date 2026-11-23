@@ -40,7 +40,13 @@ function isPublic(pathname: string): boolean {
     // job had ever executed: no trail, no upfront, no investor linking. They
     // are not unprotected — every one of them gates on authoriseCron(), which
     // fails closed when CRON_SECRET is unset.
-    pathname.startsWith("/api/cron/")
+    pathname.startsWith("/api/cron/") ||
+    // The partner API (api.ekushwml.com) is called by an agent's own server
+    // with `Authorization: Bearer <key>` and no Supabase session, exactly like
+    // cron. Not unprotected: every route there is wrapped in partnerRoute()
+    // (src/lib/partner/http.ts), which fails closed when PARTNER_API_ENABLED
+    // is unset and refuses any request without a valid, unrevoked key.
+    pathname.startsWith(PARTNER_PREFIX)
   );
 }
 
@@ -49,12 +55,40 @@ function needsNoSession(pathname: string): boolean {
   return (
     pathname === "/service-unavailable" ||
     pathname.startsWith("/api/health") ||
-    pathname.startsWith("/api/cron/")
+    pathname.startsWith("/api/cron/") ||
+    pathname.startsWith(PARTNER_PREFIX)
   );
+}
+
+const PARTNER_PREFIX = "/api/partner/";
+
+// The public name for the partner API. It points at this same deployment, so
+// without the check below every staff and agent screen would also answer on
+// it. On that host ONLY the partner API exists: `/v1/...` is served from
+// `/api/partner/v1/...`, and anything else is a 404 — no login page, no
+// dashboard, nothing that tells a caller an ERP lives here.
+function isPartnerHost(req: NextRequest): boolean {
+  const host = (req.headers.get("host") ?? "").toLowerCase().split(":")[0];
+  const configured = (process.env.PARTNER_API_HOST ?? "api.ekushwml.com").toLowerCase();
+  return host !== "" && host === configured;
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  if (isPartnerHost(req)) {
+    if (pathname.startsWith(PARTNER_PREFIX)) return NextResponse.next();
+    if (pathname === "/v1" || pathname.startsWith("/v1/")) {
+      const url = req.nextUrl.clone();
+      url.pathname = `/api/partner${pathname}`;
+      return NextResponse.rewrite(url);
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: "not_found", message: "Not found." } },
+      { status: 404 },
+    );
+  }
+
   if (needsNoSession(pathname)) return NextResponse.next();
 
   const { res, user, authUnavailable } = await updateSupabaseSession(req);

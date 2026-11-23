@@ -1,9 +1,10 @@
 // POST /api/agent/sell
 // A selling agent places a SELL (redemption) on behalf of an investor they
 // sourced. Same rules and the same rows as the investor's own sell in the
-// portal — see lib/agent-sell.ts. A non-demat sale lands on
-// portal.ekushwml.com/admin/approvals; a BO sale lands on
-// /admin/bo-withdrawals until its DP-40 is uploaded.
+// portal — see lib/agent-sell.ts. Every sale lands on
+// portal.ekushwml.com/admin/approvals straight away; a BO sale additionally
+// gets a withdrawal request, to which the investor's signed CDBL Form 14 is
+// attached afterwards (sell/[orderId]/signed-form).
 //
 // multipart/form-data: the client's written authorisation to sell rides along
 // and is mandatory — it is the agent's authority to act for the investor.
@@ -117,7 +118,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       ok: true,
       ...result,
       message: result.requiresBoWithdrawal
-        ? "The sell order is placed but not yet executed. The investor signs the BO Units Withdrawal form and sends it to their DP/broker. Once the broker returns the DP-40 report, upload it here (or the investor uploads it in their portal) — without the DP-40 the sale will not be executed."
+        ? "The sell order is placed and is on the office's approvals queue. Have the investor print and sign the BO Units Withdrawal form, then attach the signed copy below (or the investor attaches it in their portal). Ekush sends it to the broker and CDBL and arranges the withdrawal."
         : "Redemption order received. After the office approves it, settlement happens within 03 (three) business days.",
     });
   } catch (err) {

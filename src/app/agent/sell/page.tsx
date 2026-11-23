@@ -3,8 +3,9 @@
 // sell flow in the portal (apps/portal/src/app/(portal)/transactions/sell).
 //
 // Server component: resolves the agent's scope and loads the investors who hold
-// sellable units, with their per-fund positions and BO status, plus any BO
-// sells still waiting on a DP-40. The API re-derives and re-checks all of it.
+// sellable units, with their per-fund positions and BO status, plus their open
+// BO sells (to attach the signed withdrawal form). The API re-derives and
+// re-checks all of it.
 
 import Link from "next/link";
 import { getAgentScope } from "@/lib/agent-scope";
@@ -55,7 +56,12 @@ function OpenSellsSection({ openSells }: { openSells: Awaited<ReturnType<typeof 
   if (openSells.length === 0) return null;
   return (
     <OpenBoSells
-      rows={openSells.map((s) => ({ ...s, createdAt: s.createdAt.toISOString(), markedSoldAt: s.markedSoldAt ? s.markedSoldAt.toISOString() : null }))}
+      rows={openSells.map((s) => ({
+        ...s,
+        createdAt: s.createdAt.toISOString(),
+        markedSoldAt: s.markedSoldAt ? s.markedSoldAt.toISOString() : null,
+        signedFormUploadedAt: s.signedFormUploadedAt ? s.signedFormUploadedAt.toISOString() : null,
+      }))}
     />
   );
 }

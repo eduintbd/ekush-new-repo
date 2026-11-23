@@ -61,7 +61,7 @@ export interface TaxCertificateData {
 }
 
 // Registration numbers — source of truth confirmed by the AMC (2026-07).
-const FUND_REG: Record<string, { regNo: string }> = {
+export const FUND_REG: Record<string, { regNo: string }> = {
   EFUF: { regNo: "BSEC/Mutual Fund/2019/106" },
   EGF: { regNo: "BSEC/Mutual Fund/2021/125" },
   ESRF: { regNo: "BSEC/Mutual Fund/2022/137" },
@@ -73,9 +73,9 @@ const FONT = "Arial, Helvetica, sans-serif";
 
 // A zero value renders as a dash. It's a block span so the dash centres in
 // the column (mid-cell) rather than sitting at the right edge like a number.
-const DASH = '<span style="display:block;text-align:center;">-</span>';
+export const DASH = '<span style="display:block;text-align:center;">-</span>';
 
-function fmt(n: number): string {
+export function fmt(n: number): string {
   if (!Number.isFinite(n)) return DASH;
   // Preserve the sign — Net Investment legitimately goes negative when
   // redemptions outweigh additions; toLocaleString prepends "-" automatically.
@@ -90,7 +90,7 @@ function fmt(n: number): string {
   return s === "0.00" || s === "-0.00" ? DASH : s;
 }
 
-function fmtDateShort(d: Date | null): string {
+export function fmtDateShort(d: Date | null): string {
   if (!d) return "N/A";
   // Month DD, YYYY (e.g. "July 01, 2025") to match the reference certificate.
   return d.toLocaleDateString("en-US", {
@@ -112,7 +112,7 @@ function escapeHtml(s: string): string {
 // NID applies to humans only. Non-individual entities (companies, funds) show
 // their incorporation/registration number under a "Registration No." label.
 // Some stored values already embed a label prefix, so strip it to avoid doubling.
-function idLineHtml(data: TaxCertificateData, individualLabel: string): string {
+export function idLineHtml(data: TaxCertificateData, individualLabel: string): string {
   const isIndividual =
     (data.investorType || "INDIVIDUAL").toUpperCase() === "INDIVIDUAL";
   if (isIndividual) {

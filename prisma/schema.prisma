@@ -755,6 +755,8 @@ model SellingAgent {
   bankAccounts      AgentBankAccount[]
   nominees          AgentNominee[]
   documents         AgentDocument[]
+  partnerApiKeys    PartnerApiKey[]
+  partnerRequests   PartnerRequest[]
 
   @@map("selling_agents")
   @@schema("xsystem")
@@ -1295,5 +1297,90 @@ model AuditLog {
   @@index([action])
   @@index([targetTable, targetId])
   @@map("audit_log")
+  @@schema("xsystem")
+}
+
+// ─── Partner API (api.ekushwml.com) ──────────────────────────────
+// A selling agent's own system (their client-facing app) acts through
+// /api/partner/v1 with a secret key instead of a browser login. One key
+// belongs to exactly one agent, so every request is "that agent, by machine"
+// and is scoped to that agent's investors exactly as the /agent screens are.
+// See src/lib/partner/* and prisma/migrations-manual/10_partner_api.sql.
+
+model PartnerApiKey {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  agentId    String    @map("agent_id") @db.Uuid
+  label      String
+  /// First characters of the key, shown in the admin list so a key can be
+  /// recognised. Not enough to use it.
+  keyPrefix  String    @map("key_prefix")
+  /// SHA-256 hex of the key. The key itself is shown once and never stored.
+  keyHash    String    @unique @map("key_hash")
+  createdBy  String?   @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  agent    SellingAgent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  requests PartnerRequest[]
+
+  @@index([agentId])
+  @@map("partner_api_keys")
+  @@schema("xsystem")
+}
+
+// One row per state-changing partner call. Two jobs:
+//  1. Idempotency — (agent, idempotencyKey) is unique, and a finished row
+//     replays its stored answer instead of creating a second order.
+//  2. Attribution — the only structured record of WHICH agent's system placed
+//     an order. public.orders carries no agent column; the queue note that
+//     names the agent is overwritten when a checker adds their own notes.
+model PartnerRequest {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  keyId            String?  @map("key_id") @db.Uuid
+  agentId          String   @map("agent_id") @db.Uuid
+  /// ACCOUNT | BUY | SELL | SIP | BANK | SIGNED_FORM | SIGNED_DDI
+  kind             String
+  idempotencyKey   String   @map("idempotency_key")
+  /// SHA-256 of the request body, so a key reused for a DIFFERENT request is
+  /// refused rather than answered with somebody else's result.
+  requestHash      String   @map("request_hash")
+  /// in_progress | done | failed
+  state            String   @default("in_progress")
+  /// What was created: application reference, order id, SIP plan id, bank id.
+  resourceId       String?  @map("resource_id")
+  investorCode     String?  @map("investor_code")
+  /// The partner's own id for this request, echoed back to them.
+  partnerReference String?  @map("partner_reference")
+  statusCode       Int?     @map("status_code")
+  response         Json?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  agent SellingAgent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  key   PartnerApiKey? @relation(fields: [keyId], references: [id], onDelete: SetNull)
+
+  @@unique([agentId, idempotencyKey])
+  @@index([agentId, kind, createdAt])
+  @@index([resourceId])
+  @@map("partner_requests")
+  @@schema("xsystem")
+}
+
+// Every partner call, successful or not. The audit trail, and the counter the
+// per-key rate limit reads.
+model PartnerApiLog {
+  id      BigInt   @id @default(autoincrement())
+  at      DateTime @default(now())
+  keyId   String?  @map("key_id") @db.Uuid
+  agentId String?  @map("agent_id") @db.Uuid
+  method  String
+  path    String
+  status  Int
+  ip      String?
+
+  @@index([keyId, at])
+  @@index([at])
+  @@map("partner_api_log")
   @@schema("xsystem")
 }

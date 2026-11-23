@@ -12,9 +12,10 @@
 // first step, and an Authorisation step where the agent attaches the client's
 // written instruction to sell — the agent's authority to act for them.
 //
-// OpenBoSells, below, lists BO sells waiting on a DP-40 so the agent can
-// upload it (the investor can also do so from their portal) or cancel one
-// they placed.
+// OpenBoSells, below, lists the open BO sells so the agent can attach the
+// investor's signed BO Units Withdrawal form (the investor can also do so from
+// their portal). Orders from before 2026-11 that are still waiting on a DP-40
+// keep their DP-40 upload and cancel.
 
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -204,7 +205,7 @@ export function SellClient({
         <Stepper steps={steps} current={successStep} />
         <div className="rounded-lg border border-emerald-300 bg-white p-6 dark:border-emerald-800 dark:bg-zinc-900">
           <h2 className="text-xl font-semibold text-emerald-800 dark:text-emerald-300">
-            {done.requiresBoWithdrawal ? "Redemption Placed — Not Yet Executed" : "Redemption Submitted ✓"}
+            {done.requiresBoWithdrawal ? "Redemption Submitted — Signed Form Needed" : "Redemption Submitted ✓"}
           </h2>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{done.message}</p>
 
@@ -213,7 +214,7 @@ export function SellClient({
             <Row label="Fund" value={`${done.fundName} (${done.fundCode})`} />
             <Row label="Units" value={Math.round(done.units).toLocaleString("en-IN")} />
             <Row label="Est. Amount" value={bdt(done.estimatedAmount)} />
-            <Row label="Status" value={done.requiresBoWithdrawal ? "Awaiting DP-40" : "Pending approval"} />
+            <Row label="Status" value="Pending approval" />
           </dl>
 
           {done.requiresBoWithdrawal && (
@@ -237,7 +238,7 @@ export function SellClient({
 
           <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
             {done.requiresBoWithdrawal
-              ? "The office sees this on BO Withdrawals. It reaches the approvals queue once the DP-40 is uploaded — below, or by the investor in their portal."
+              ? "The office sees this on the approvals queue and on BO Withdrawals. Attach the investor's signed BO Units Withdrawal form below, or the investor attaches it in their portal."
               : "The office sees this on the approvals queue with your agent code against it."}{" "}
             The investor is emailed and messaged on WhatsApp only once it is approved — nothing is sent before that.
           </p>
@@ -339,7 +340,10 @@ export function SellClient({
           {holding && (
             <dl className="grid gap-2 rounded-md bg-zinc-50 p-4 text-sm dark:bg-zinc-950">
               {holding.heldUnits > 0 && (
-                <Row label="Units on Hold (sale pending DP-40)" value={`-${whole(holding.heldUnits)}`} />
+                <Row label="Units on Hold (sale in process)" value={`-${whole(holding.heldUnits)}`} />
+              )}
+              {holding.reservedUnits > 0 && (
+                <Row label="Units in open sell orders" value={`-${whole(holding.reservedUnits)}`} />
               )}
               <Row label="Sellable Units" value={whole(sellable)} />
               <Row label="Current NAV" value={bdt(nav, 4)} />
@@ -401,8 +405,8 @@ export function SellClient({
         <Card title="BO Units Withdrawal Form">
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             The investor&apos;s units are held in a BO (demat) account, so they must be transferred to the
-            fund&apos;s repurchase account before this sale can be executed. Download the form below; the
-            investor signs it and sends it to their DP / brokerage house.
+            fund&apos;s repurchase account. Download the form below; the investor prints and signs it, and
+            the signed copy is attached to the order. Ekush sends it to the broker and CDBL.
           </p>
           <dl className="grid gap-2 rounded-md bg-zinc-50 p-4 text-sm dark:bg-zinc-950">
             <Row label="Depository Participant" value={`${investor?.bo.dpName} (${investor?.bo.dpId})`} />
@@ -427,9 +431,8 @@ export function SellClient({
               className="mt-1"
             />
             <span>
-              I have downloaded this form for the investor to sign and send to their DP / brokerage house.
-              I understand the sell order will <strong>not be executed</strong> until the DP-40 report they
-              return is uploaded.
+              I have downloaded this form for the investor to sign, and I will attach the signed copy to
+              the order after it is placed.
             </span>
           </label>
           <Actions back={() => setStep(0)} next="Next Step" nextDisabled={!acknowledged} onNext={() => setStep(2)} />
@@ -477,8 +480,8 @@ export function SellClient({
           </dl>
           {needsBoStep && (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              This order will be placed but <strong>not executed</strong> until the broker&apos;s DP-40 report is
-              uploaded.
+              After the order is placed, attach the investor&apos;s signed BO Units Withdrawal form to it
+              from the list below.
             </p>
           )}
           <Actions
@@ -494,7 +497,7 @@ export function SellClient({
   );
 }
 
-// ─────────────────── Open BO sells awaiting DP-40 ───────────────────
+// ─────────────────── Open BO sells ───────────────────
 
 type OpenRow = {
   orderId: string;
@@ -509,15 +512,18 @@ type OpenRow = {
   dpId: string;
   markedSoldAt: string | null;
   placedByAgent: boolean;
+  status: string;
+  signedFormUploadedAt: string | null;
 };
 
 export function OpenBoSells({ rows }: { rows: OpenRow[] }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">BO sells awaiting the DP-40 report</h2>
+      <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">Open BO sells</h2>
       <p className="text-xs text-zinc-500">
-        These orders are placed but not executed. Upload the broker&apos;s DP-40 report here — or the investor
-        can upload it from their portal — and the order moves to the office&apos;s approvals queue.
+        Attach the investor&apos;s signed BO Units Withdrawal form here — or the investor can attach it from
+        their portal. Ekush sends it to the broker and CDBL. An order placed before the DP-40 step was
+        dropped still shows its DP-40 upload.
       </p>
       {rows.map((r) => (
         <OpenSellRow key={r.orderId} row={r} />
@@ -532,6 +538,8 @@ function OpenSellRow({ row }: { row: OpenRow }) {
   const [busy, setBusy] = useState<"" | "upload" | "cancel">("");
   const busyRef = useRef(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Placed under the pre-2026-11 flow and still waiting on the broker's DP-40.
+  const legacy = row.status === "AWAITING_DP40";
 
   async function post(kind: "upload" | "cancel") {
     if (busyRef.current) return;
@@ -546,11 +554,14 @@ function OpenSellRow({ row }: { row: OpenRow }) {
         // every other agent upload: a broker's DP-40 scan is often a large PDF
         // and one blip should not lose it.
         const ref = await uploadKycDocument(file!);
-        res = await fetch(`/api/agent/sell/${encodeURIComponent(row.orderId)}/dp40`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ documents: { dp40: ref } }),
-        });
+        res = await fetch(
+          `/api/agent/sell/${encodeURIComponent(row.orderId)}/${legacy ? "dp40" : "signed-form"}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ documents: legacy ? { dp40: ref } : { signedForm: ref } }),
+          },
+        );
       } else {
         res = await fetch(`/api/agent/sell/${encodeURIComponent(row.orderId)}/cancel`, { method: "POST" });
       }
@@ -581,7 +592,7 @@ function OpenSellRow({ row }: { row: OpenRow }) {
           {row.investorCode} — {row.investorName} · {row.fundCode} · {Math.round(row.units).toLocaleString("en-IN")} units
         </p>
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          Awaiting DP-40
+          {legacy ? "Awaiting DP-40" : row.signedFormUploadedAt ? "Signed form attached" : "Signed form needed"}
         </span>
       </div>
       <p className="text-xs text-zinc-500">
@@ -605,7 +616,13 @@ function OpenSellRow({ row }: { row: OpenRow }) {
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[220px] flex-1">
-          <span className="mb-1 block text-xs text-zinc-600 dark:text-zinc-400">DP-40 report (PDF or image)</span>
+          <span className="mb-1 block text-xs text-zinc-600 dark:text-zinc-400">
+            {legacy
+              ? "DP-40 report (PDF or image)"
+              : row.signedFormUploadedAt
+                ? "Replace the signed BO Units Withdrawal form (PDF or image)"
+                : "Signed BO Units Withdrawal form (PDF or image)"}
+          </span>
           <FileInput file={file} onFile={setFile} />
         </div>
         <button
@@ -614,9 +631,9 @@ function OpenSellRow({ row }: { row: OpenRow }) {
           disabled={!file || busy !== "" || (file?.size ?? 0) > MAX_BYTES}
           className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
         >
-          {busy === "upload" ? "Uploading…" : "Upload DP-40"}
+          {busy === "upload" ? "Uploading…" : legacy ? "Upload DP-40" : "Attach signed form"}
         </button>
-        {row.placedByAgent && (
+        {legacy && row.placedByAgent && (
           <button
             type="button"
             onClick={() => post("cancel")}
