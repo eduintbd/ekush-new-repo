@@ -38,6 +38,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         debitDay: Number(body.debitDay),
         bankAccountId: body.bankAccountId ? String(body.bankAccountId) : null,
         agentCode: scope.agentCode,
+        agentName: scope.fullName,
       },
       scope.codeSet,
     );

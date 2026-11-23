@@ -45,6 +45,7 @@ import { prisma } from "@/lib/prisma";
 import { listPurchaseInvestors } from "@/lib/agent-purchase";
 import { getBoContext, getBoWithdrawalData, type BoContext } from "@/lib/bo-withdrawal";
 import { unitsForRequest } from "@/lib/units";
+import { agentTag } from "@/lib/agent-tag";
 
 // The client a $transaction callback receives (same as lib/prisma.ts TxClient).
 // The main client satisfies it too, so reads run inside a transaction when one
@@ -308,6 +309,8 @@ export type CreateSellInput = {
   fundCode: string;
   units: number;
   agentCode: string;
+  /** Shown beside the code on the portal's approval card. */
+  agentName?: string | null;
   /** The client's written authorisation to sell (kyc-documents key under agent-sell/<orderId>/). */
   instruction: { filePath: string; fileName: string; mimeType: string };
   /** The NAV the investor was shown and agreed to sell at. Checked for a BO sell. */
@@ -500,7 +503,7 @@ export async function createAgentSell(
       inv.userId,
       `SELL ${f.code} - ${fmtUnits(units)} units @ NAV ${nav.toFixed(4)} = BDT ${estAmount.toFixed(2)}${
         requiresBoWithdrawal ? (priceAgreed ? " (BO units — price agreed by investor)" : " (BO units)") : ""
-      } [Sales agent ${agentCode}] - client's written authorisation attached to the investor's documents`,
+      } ${agentTag(agentCode, input.agentName)} - client's written authorisation attached to the investor's documents`,
     );
 
     await tx.$executeRawUnsafe(

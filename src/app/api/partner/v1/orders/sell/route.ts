@@ -101,6 +101,7 @@ export const POST = partnerRoute(async (req, ctx) => {
       fundCode,
       units,
       agentCode: ctx.agentCode,
+      agentName: ctx.agentName,
       instruction: { filePath: "", fileName: "", mimeType: "" },
       agreedNav,
       requirePriceAgreement: true,

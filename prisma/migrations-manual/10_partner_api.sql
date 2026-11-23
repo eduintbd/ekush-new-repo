@@ -4,8 +4,9 @@
 --     --schema prisma/schema.prisma
 --   npx prisma generate
 --
--- APPLY THIS BEFORE DEPLOYING THE CODE. The admin agent page lists an agent's
--- API keys, so it errors until xsystem.partner_api_keys exists.
+-- APPLY THIS BEFORE SWITCHING THE API ON (PARTNER_API_ENABLED=true). Until
+-- these tables exist every partner call fails, and the "API access" block on
+-- the admin agent page says the tables are missing instead of listing keys.
 --
 -- Three additive tables in xsystem, nothing in public.* and nothing altered.
 -- Written as raw SQL rather than `prisma db push` so it applies as plain

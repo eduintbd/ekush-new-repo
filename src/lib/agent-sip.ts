@@ -39,6 +39,7 @@ import {
   TENURE_MAX,
   TENURE_MIN,
 } from "@/lib/sip-dates";
+import { agentTag } from "@/lib/agent-tag";
 
 export type SipFundOption = {
   id: string;
@@ -171,6 +172,8 @@ export type CreateSipInput = {
   debitDay: number;
   bankAccountId: string | null;
   agentCode: string;
+  /** Shown beside the code on the portal's approval card. */
+  agentName?: string | null;
   /**
    * Use this id for the plan instead of generating one. The partner API passes
    * its idempotency-request id, so a retry after a lost answer finds the plan
@@ -347,7 +350,7 @@ export async function createAgentSip(
        VALUES (gen_random_uuid()::text, 'SIP_PLAN', $1, $2, 'PENDING', $3, now(), now())`,
       id,
       inv.userId,
-      `SIP ${f.code} - BDT ${Number(amount).toLocaleString("en-IN")}/MONTHLY (debit ${day}) [Sales agent ${agentCode}]${
+      `SIP ${f.code} - BDT ${Number(amount).toLocaleString("en-IN")}/MONTHLY (debit ${day}) ${agentTag(agentCode, input.agentName)}${
         input.termsAcceptedAt
           ? ` - investor accepted the SIP terms ${input.termsAcceptedAt.toISOString()}`
           : ""

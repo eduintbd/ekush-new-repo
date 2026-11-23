@@ -11,6 +11,7 @@
 // multipart/form-data, because two files ride along: the investor's bank
 // deposit slip and the client's written instruction to purchase.
 
+import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { getAgentScope } from "@/lib/agent-scope";
 import { finalizeKycUpload, uploadKycFile, KycUploadError } from "@/lib/kyc-upload";
@@ -111,6 +112,11 @@ export async function POST(req: Request): Promise<NextResponse> {
   // it and is the authority; this is only to file the uploads.
   const investorId = allowed.find((a) => a.investorCode === investorCode)!.investorId;
 
+  // The order id is fixed first so the instruction is filed under it
+  // (agent-buy/<orderId>/…), as Sell does. That filing is what lets the
+  // portal's approval card open the instruction belonging to THIS order.
+  const orderId = randomUUID();
+
   let paymentSlipPath: string;
   let instructionUpload: { filePath: string; fileName: string; mimeType: string };
   try {
@@ -132,11 +138,13 @@ export async function POST(req: Request): Promise<NextResponse> {
       ? await finalizeKycUpload(instructionRef.key, {
           investorId,
           docType: "AGENT_PURCHASE_INSTRUCTION",
+          pathPrefix: `agent-buy/${orderId}`,
           displayName: instructionRef.name,
         })
       : await uploadKycFile(instruction as File, {
           investorId,
           docType: "AGENT_PURCHASE_INSTRUCTION",
+          pathPrefix: `agent-buy/${orderId}`,
         });
     instructionUpload = {
       filePath: insUp.filePath,
@@ -161,6 +169,8 @@ export async function POST(req: Request): Promise<NextResponse> {
         fundCode,
         amount,
         agentCode: scope.agentCode,
+        agentName: scope.fullName,
+        orderId,
         paymentSlipPath,
         instruction: instructionUpload,
       },

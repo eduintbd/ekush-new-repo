@@ -142,6 +142,10 @@ export function partnerRoute<P = Record<string, string>>(handler: Handler<P>) {
       }
     }
 
+    // Nothing is logged while the API is switched off: the log table may not
+    // exist yet on a deployment that has never enabled it.
+    if (process.env.PARTNER_API_ENABLED !== "true") return res;
+
     // Best-effort: a failed log write must never turn a good answer into a 500.
     try {
       await prisma.partnerApiLog.create({

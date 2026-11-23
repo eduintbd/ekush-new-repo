@@ -108,6 +108,7 @@ export const POST = partnerRoute(async (req, ctx) => {
         debitDay,
         bankAccountId,
         agentCode: ctx.agentCode,
+        agentName: ctx.agentName,
         requireActiveBank: true,
         refuseDuplicate: body.allowDuplicate !== true,
         termsAcceptedAt: new Date(),

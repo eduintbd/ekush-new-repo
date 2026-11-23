@@ -35,6 +35,7 @@ import { CommissionBreakdown } from "@/components/commission-breakdown";
 import { InvestorSearchSelect } from "@/components/investor-search-select";
 import { LinkFundFields } from "@/components/link-fund-fields";
 import { formatBdt } from "@/lib/format";
+import { PartnerKeys } from "./PartnerKeys";
 import {
   getAllFunds,
   getHoldings,
@@ -98,6 +99,17 @@ export default async function AgentDetailPage({
     .catch(() => null);
 
   if (!agent) notFound();
+
+  // Partner API keys. Tolerates the table not existing yet (the page must keep
+  // working on a deployment where prisma/migrations-manual/10_partner_api.sql
+  // has not been applied); the block then says so instead of failing the page.
+  const partnerKeys = await prisma.partnerApiKey
+    .findMany({
+      where: { agentId: id },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, label: true, keyPrefix: true, createdAt: true, lastUsedAt: true, revokedAt: true },
+    })
+    .catch(() => null);
 
   // Enrich agent.investors (xsystem.agent_investors) with portal data
   const linkedInvestorCodes = Array.from(new Set(agent.investors.map((i) => i.investorCode)));
@@ -932,6 +944,31 @@ export default async function AgentDetailPage({
               same (investor, fund) pair can't be linked twice due to a uniqueness constraint.
             </span>
           </p>
+        </Section>
+
+        <Section title="API access — the agent's own system">
+          {partnerKeys === null ? (
+            <p className="text-xs text-zinc-500">
+              The partner API tables are not set up on this database yet. Apply{" "}
+              <code className="font-mono">prisma/migrations-manual/10_partner_api.sql</code> to enable API keys.
+            </p>
+          ) : (
+            <PartnerKeys
+              agentId={agent.id}
+              agentApproved={agent.status === "approved"}
+              canManage={isAdmin}
+              apiEnabled={process.env.PARTNER_API_ENABLED === "true"}
+              apiHost={process.env.PARTNER_API_HOST ?? "api.ekushwml.com"}
+              keys={partnerKeys.map((k) => ({
+                id: k.id,
+                label: k.label,
+                keyPrefix: k.keyPrefix,
+                createdAt: k.createdAt.toISOString(),
+                lastUsedAt: k.lastUsedAt ? k.lastUsedAt.toISOString() : null,
+                revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null,
+              }))}
+            />
+          )}
         </Section>
       </div>
     </main>

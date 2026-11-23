@@ -111,7 +111,15 @@ export async function POST(req: Request): Promise<NextResponse> {
 
   try {
     const result = await createAgentSell(
-      { orderId, investorCode, fundCode, units, agentCode: scope.agentCode, instruction: upload },
+      {
+        orderId,
+        investorCode,
+        fundCode,
+        units,
+        agentCode: scope.agentCode,
+        agentName: scope.fullName,
+        instruction: upload,
+      },
       allowedCodes,
     );
     return NextResponse.json({

@@ -350,7 +350,12 @@ function sipView(r: Record<string, unknown>, api: Map<string, string | null>): S
     approvalStatus,
     // The checker's note replaces the queue note on a decision, so it is only
     // a reason once the request has actually been rejected.
-    rejectionReason: approvalStatus === "REJECTED" ? ((r.approvalNotes as string | null) ?? null) : null,
+    // The portal carries the "[Sales agent …]" tag over onto that note; it is
+    // attribution, not part of the reason.
+    rejectionReason:
+      approvalStatus === "REJECTED"
+        ? String(r.approvalNotes ?? "").replace(/\s*\[Sales agent [^\]]*\]\s*/g, " ").trim() || null
+        : null,
     createdAt: iso(r.createdAt),
     placedViaApi: api.has(id),
     partnerReference: api.get(id) ?? null,

@@ -37,6 +37,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getAgentSourcedInvestors } from "@/lib/agent-sourced";
+import { agentTag } from "@/lib/agent-tag";
 
 export type PurchaseFundOption = {
   id: string;
@@ -158,6 +159,8 @@ export type CreatePurchaseInput = {
   fundCode: string;
   amount: number;
   agentCode: string;
+  /** Shown beside the code on the portal's approval card. */
+  agentName?: string | null;
   /** kyc-documents storage key for the investor's bank deposit slip. */
   paymentSlipPath: string;
   /** The client's written instruction to purchase. */
@@ -282,7 +285,7 @@ export async function createAgentPurchase(
        VALUES (gen_random_uuid()::text, 'ORDER', $1, $2, 'PENDING', $3, now(), now())`,
       id,
       inv.userId,
-      `BUY ${f.code} - BDT ${amount.toLocaleString("en-IN")} (${estUnits.toFixed(4)} units @ NAV ${nav.toFixed(4)}) [Sales agent ${agentCode}] - client's written instruction attached to the investor's documents`,
+      `BUY ${f.code} - BDT ${amount.toLocaleString("en-IN")} (${estUnits.toFixed(4)} units @ NAV ${nav.toFixed(4)}) ${agentTag(agentCode, input.agentName)} - client's written instruction attached to the investor's documents`,
     );
 
     await tx.$executeRawUnsafe(

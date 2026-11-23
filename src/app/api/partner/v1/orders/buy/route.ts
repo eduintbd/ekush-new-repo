@@ -85,6 +85,9 @@ export const POST = partnerRoute(async (req, ctx) => {
     const instruction = await finalizeRef(instructionRef, "Instruction", {
       investorId: inv.investorId,
       docType: "AGENT_PURCHASE_INSTRUCTION",
+      // Filed under the order id, so the portal's approval card can open the
+      // instruction that belongs to this order.
+      pathPrefix: `agent-buy/${requestId}`,
     });
 
     const result = await createAgentPurchase(
@@ -94,6 +97,7 @@ export const POST = partnerRoute(async (req, ctx) => {
         fundCode,
         amount,
         agentCode: ctx.agentCode,
+        agentName: ctx.agentName,
         paymentSlipPath: slip.filePath,
         instruction: {
           filePath: instruction.filePath,
