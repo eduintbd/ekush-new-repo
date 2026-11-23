@@ -72,10 +72,19 @@ type Handler<P> = (req: NextRequest, ctx: PartnerContext, params: P) => Promise<
 // The libs behind the agent screens throw small error classes that carry an
 // HTTP status and a message already written for a person. Anything with that
 // shape is a refusal, not a crash.
-function asRefusal(e: unknown): { status: number; message: string } | null {
+function asRefusal(
+  e: unknown,
+): { status: number; message: string; code?: string; extra?: Record<string, unknown> } | null {
   if (e instanceof Error && typeof (e as { status?: unknown }).status === "number") {
-    const status = (e as unknown as { status: number }).status;
-    if (status >= 400 && status < 500) return { status, message: e.message };
+    const r = e as unknown as { status: number; code?: unknown; extra?: unknown };
+    if (r.status >= 400 && r.status < 500) {
+      return {
+        status: r.status,
+        message: e.message,
+        code: typeof r.code === "string" ? r.code : undefined,
+        extra: r.extra && typeof r.extra === "object" ? (r.extra as Record<string, unknown>) : undefined,
+      };
+    }
   }
   return null;
 }
@@ -120,7 +129,12 @@ export function partnerRoute<P = Record<string, string>>(handler: Handler<P>) {
       } else {
         const refusal = asRefusal(e);
         if (refusal) {
-          res = fail(refusal.status, CODE_BY_STATUS[refusal.status] ?? "request_refused", refusal.message);
+          res = fail(
+            refusal.status,
+            refusal.code ?? CODE_BY_STATUS[refusal.status] ?? "request_refused",
+            refusal.message,
+            refusal.extra,
+          );
         } else {
           console.error(`[partner-api] ${req.method} ${req.nextUrl.pathname} failed`, e);
           res = fail(500, "server_error", "Something went wrong on our side. The request was not completed.");

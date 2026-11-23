@@ -314,6 +314,12 @@ export type CreateSellInput = {
   agreedNav?: number | null;
   /** Refuse a BO sell that carries no agreedNav (partner API). */
   requirePriceAgreement?: boolean;
+  /**
+   * Run every check and return what the order WOULD be, writing nothing and
+   * needing no authorisation file. Lets a caller find out an order will be
+   * refused before it spends the uploaded file on it.
+   */
+  validateOnly?: boolean;
 };
 
 export type CreateSellResult = {
@@ -347,7 +353,7 @@ export async function createAgentSell(
   if (!fundCode || !Number.isFinite(input.units) || input.units <= 0) {
     throw new SellValidationError(400, "Fund and positive units required");
   }
-  if (!input.instruction?.filePath) {
+  if (!input.validateOnly && !input.instruction?.filePath) {
     throw new SellValidationError(400, "The client's written authorisation to sell is required.");
   }
   const read: Db = db ?? prisma;
@@ -435,6 +441,21 @@ export async function createAgentSell(
     priceAgreed = true;
   }
 
+  const result: CreateSellResult = {
+    orderId: input.orderId,
+    status: "PENDING",
+    investorCode,
+    fundCode: f.code,
+    fundName: f.name,
+    units,
+    nav,
+    estimatedAmount: estAmount,
+    requiresBoWithdrawal,
+    boWithdrawal: bo.ok ? { dpName: bo.data.dpName, dpId: bo.data.dpId, boId: bo.data.boId } : null,
+    priceAgreedAt: priceAgreed ? orderDate : null,
+  };
+  if (input.validateOnly) return result;
+
   const notifyMessage = requiresBoWithdrawal
     ? `A sell order for ${fmtUnits(units)} units of ${f.code} was placed by your relationship manager (${agentCode}) at a sale price of ${nav.toFixed(4)} per unit. Kindly print the BO Units Withdrawal form, sign it and attach it to the order, or hand it to your relationship manager. We will send it to your broker and CDBL and arrange the BO units withdrawal.`
     : `A sell order for ${fmtUnits(units)} units of ${f.code} was submitted by your relationship manager (${agentCode}) and is awaiting approval.`;
@@ -501,19 +522,7 @@ export async function createAgentSell(
   if (db) await write(db);
   else await prisma.$transaction(write);
 
-  return {
-    orderId: input.orderId,
-    status: "PENDING",
-    investorCode,
-    fundCode: f.code,
-    fundName: f.name,
-    units,
-    nav,
-    estimatedAmount: estAmount,
-    requiresBoWithdrawal,
-    boWithdrawal: bo.ok ? { dpName: bo.data.dpName, dpId: bo.data.dpId, boId: bo.data.boId } : null,
-    priceAgreedAt: priceAgreed ? orderDate : null,
-  };
+  return result;
 }
 
 // ─── Signed BO Units Withdrawal form ─────────────────────────────

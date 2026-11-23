@@ -162,6 +162,12 @@ export type CreatePurchaseInput = {
   paymentSlipPath: string;
   /** The client's written instruction to purchase. */
   instruction: { filePath: string; fileName: string; mimeType: string };
+  /**
+   * Use this id for the order instead of generating one. The partner API
+   * passes its idempotency-request id, so a retry after a lost answer finds
+   * the order it already placed (lib/partner/idempotency.ts).
+   */
+  orderId?: string;
 };
 
 export type CreatePurchaseResult = {
@@ -206,8 +212,13 @@ export async function createAgentPurchase(
   }
 
   const inv = (
-    await prisma.$queryRawUnsafe<Array<{ id: string; userId: string | null; name: string | null }>>(
-      `SELECT id, "userId", name FROM public.investors WHERE "investorCode" = $1 LIMIT 1`,
+    await prisma.$queryRawUnsafe<
+      Array<{ id: string; userId: string | null; name: string | null; status: string | null }>
+    >(
+      `SELECT i.id, i."userId", i.name, u.status
+         FROM public.investors i
+         LEFT JOIN public.users u ON u.id = i."userId"
+        WHERE i."investorCode" = $1 LIMIT 1`,
       investorCode,
     )
   )[0];
@@ -217,6 +228,12 @@ export async function createAgentPurchase(
       409,
       `${investorCode} has no portal login yet, so the approval queue has nobody to attribute the order to. Ask the office to complete their account first.`,
     );
+  }
+  // Re-checked here, not only in the caller's allowed list: that list is built
+  // before the files are uploaded, and an account suspended in between must
+  // not get an order through.
+  if (inv.status !== "ACTIVE" || investorCode.startsWith("PENDING-")) {
+    throw new PurchaseValidationError(409, `${investorCode} is not an active investor account.`);
   }
 
   const f = (
@@ -245,7 +262,7 @@ export async function createAgentPurchase(
          (id, "investorId", "fundId", channel, direction, amount, "estNav", "estUnits",
           "estAmount", "paymentMethod", "paymentRef", "makerId", status,
           "createdAt", "updatedAt")
-       VALUES (gen_random_uuid()::text, $1, $2, 'LS', 'BUY', $3, $4, $5, $3,
+       VALUES (COALESCE($8, gen_random_uuid()::text), $1, $2, 'LS', 'BUY', $3, $4, $5, $3,
                'BANK_TRANSFER', $6, $7, 'PENDING', now(), now())
        RETURNING id`,
       inv.id,
@@ -255,6 +272,7 @@ export async function createAgentPurchase(
       estUnits,
       input.paymentSlipPath,
       inv.userId,
+      input.orderId ?? null,
     );
     const id = created[0].id;
 

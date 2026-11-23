@@ -271,8 +271,9 @@ export default async function AgentSellOrderFormPage({
             I/We instruct Ekush Wealth Management Limited to redeem the number of units stated above from my/our
             holding in the fund named above, and to credit the net proceeds to the bank account stated above.
             I/We confirm that the units are free of any lien or encumbrance, and — where the units are held in a
-            BO/demat account — that I/we have lodged the corresponding CDBL transfer request with my/our
-            depository participant and will provide the DP-40 report evidencing the transfer.
+            BO/demat account — I/we authorise Ekush Wealth Management Limited to send my/our signed BO units
+            withdrawal (CDBL transfer) request to my/our depository participant and CDBL and to arrange the
+            withdrawal of those units from my/our BO account.
           </p>
         </div>
 

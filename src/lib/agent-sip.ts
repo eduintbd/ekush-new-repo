@@ -171,6 +171,25 @@ export type CreateSipInput = {
   debitDay: number;
   bankAccountId: string | null;
   agentCode: string;
+  /**
+   * Use this id for the plan instead of generating one. The partner API passes
+   * its idempotency-request id, so a retry after a lost answer finds the plan
+   * it already created (lib/partner/idempotency.ts).
+   */
+  sipPlanId?: string;
+  /**
+   * Refuse unless bankAccountId names an ACTIVE account. The agent screen
+   * enforces this in the browser; a program calling the partner API has no
+   * browser, so it is enforced here for that caller.
+   */
+  requireActiveBank?: boolean;
+  /**
+   * Refuse when this investor already has an open plan (awaiting approval,
+   * active or paused) in the same fund. The agent screen only warns.
+   */
+  refuseDuplicate?: boolean;
+  /** When the investor accepted the SIP terms, if the caller recorded it. */
+  termsAcceptedAt?: Date | null;
 };
 
 export type CreateSipResult = {
@@ -215,9 +234,12 @@ export async function createAgentSip(
   }
 
   const investor = await prisma.$queryRawUnsafe<
-    Array<{ id: string; userId: string | null; name: string | null }>
+    Array<{ id: string; userId: string | null; name: string | null; status: string | null }>
   >(
-    `SELECT id, "userId", name FROM public.investors WHERE "investorCode" = $1 LIMIT 1`,
+    `SELECT i.id, i."userId", i.name, u.status
+       FROM public.investors i
+       LEFT JOIN public.users u ON u.id = i."userId"
+      WHERE i."investorCode" = $1 LIMIT 1`,
     investorCode,
   );
   const inv = investor[0];
@@ -227,6 +249,12 @@ export async function createAgentSip(
       409,
       `${investorCode} has no portal login yet, so the approval queue has nobody to attribute the request to. Ask the office to complete their account first.`,
     );
+  }
+  // An admin can hand-link an investor before their account is approved, so
+  // the link alone does not prove the account is live. A bank will not honour
+  // a mandate for an account that has not completed KYC.
+  if (inv.status !== "ACTIVE" || investorCode.startsWith("PENDING-")) {
+    throw new SipValidationError(409, `${investorCode} is not an active investor account.`);
   }
 
   const fund = await prisma.$queryRawUnsafe<Array<{ id: string; code: string; minSipAmount: unknown }>>(
@@ -258,6 +286,33 @@ export async function createAgentSip(
     if (owned.length === 0) {
       throw new SipValidationError(400, "That bank account does not belong to this investor.");
     }
+    if (input.requireActiveBank && owned[0].status !== "ACTIVE") {
+      throw new SipValidationError(
+        409,
+        "That bank account has not been approved by the office yet. A SIP can only debit an approved account.",
+      );
+    }
+  } else if (input.requireActiveBank) {
+    throw new SipValidationError(400, "An approved bank account is required for the monthly debit.");
+  }
+
+  if (input.refuseDuplicate) {
+    const open = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id FROM public.sip_plans
+        WHERE "investorId" = $1 AND "fundId" = $2
+          AND status::text IN ('PENDING_APPROVAL', 'ACTIVE', 'PAUSED')
+          AND id <> COALESCE($3, '')
+        LIMIT 1`,
+      inv.id,
+      f.id,
+      input.sipPlanId ?? null,
+    );
+    if (open.length > 0) {
+      throw new SipValidationError(
+        409,
+        `${investorCode} already has an open SIP in ${f.code}. Send allowDuplicate: true if a second plan is intended.`,
+      );
+    }
   }
 
   const start = nextDebitDate(new Date(), day);
@@ -272,7 +327,7 @@ export async function createAgentSip(
       `INSERT INTO public.sip_plans
          (id, "investorId", "fundId", "bankAccountId", amount, frequency, "debitDay",
           "startDate", "endDate", status, "createdAt", "updatedAt")
-       VALUES (gen_random_uuid()::text, $1, $2, $3, $4, 'MONTHLY', $5, $6, $7,
+       VALUES (COALESCE($8, gen_random_uuid()::text), $1, $2, $3, $4, 'MONTHLY', $5, $6, $7,
                'PENDING_APPROVAL', now(), now())
        RETURNING id`,
       inv.id,
@@ -282,6 +337,7 @@ export async function createAgentSip(
       day,
       start,
       end,
+      input.sipPlanId ?? null,
     );
     const id = created[0].id;
 
@@ -291,7 +347,11 @@ export async function createAgentSip(
        VALUES (gen_random_uuid()::text, 'SIP_PLAN', $1, $2, 'PENDING', $3, now(), now())`,
       id,
       inv.userId,
-      `SIP ${f.code} - BDT ${Number(amount).toLocaleString("en-IN")}/MONTHLY (debit ${day}) [Sales agent ${agentCode}]`,
+      `SIP ${f.code} - BDT ${Number(amount).toLocaleString("en-IN")}/MONTHLY (debit ${day}) [Sales agent ${agentCode}]${
+        input.termsAcceptedAt
+          ? ` - investor accepted the SIP terms ${input.termsAcceptedAt.toISOString()}`
+          : ""
+      }`,
     );
 
     await tx.$executeRawUnsafe(
