@@ -14,9 +14,10 @@ export const GET = partnerRoute(async (_req, ctx) => {
     investors: scope.investors.map((i) => ({
       investorCode: i.investorCode,
       name: i.name,
-      // A SIP needs a commission link, which exists once the investor has a
-      // completed first purchase.
-      sipEligible: scope.linked.has(i.investorCode),
+      // Every active investor here may be given a SIP; the only gate is an
+      // approved bank account. Kept so existing callers that read it keep
+      // working.
+      sipEligible: true,
     })),
   });
 });

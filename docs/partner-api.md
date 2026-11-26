@@ -143,7 +143,7 @@ Keep `reference`. The Ekush office reviews the documents and assigns the investo
 | Endpoint | Returns |
 |---|---|
 | `GET /funds` | Each fund's `code`, `name`, latest `nav`, `navDate`, `minSipAmount`, and `boFund`. |
-| `GET /investors` | Your active investors: `investorCode`, `name`, `sipEligible`. |
+| `GET /investors` | Your active investors: `investorCode`, `name`. |
 | `GET /investors/{code}/portfolio` | Totals, and per fund: `units`, `sellableUnits`, `unitsInOpenSellOrders`, `averageCost`, `costValue`, `nav`, `marketValue`, `unrealizedGain`, `realizedGain`, `dividendsReceived`, `requiresBoWithdrawal`. |
 | `GET /investors/{code}/transactions?fundCode=&from=&to=` | Executed buys and sells. Dates as `YYYY-MM-DD`. |
 | `GET /investors/{code}/dividends?fundCode=&from=&to=` | Dividends paid. |
@@ -214,7 +214,7 @@ Answer (`201`): `orderId`, `status: "PENDING"`, `nav`, `estimatedAmount`, `requi
 
 ## 6. SIP (monthly investment)
 
-A SIP can be started for an investor with `sipEligible: true`, that is, one who has completed a first purchase through you.
+A SIP can be started for any active investor of yours. The investor does not need to have bought anything first; the one requirement is an approved bank account for the monthly debit.
 
 1. The investor needs an **approved** bank account. List them with `GET /investors/{code}/bank-accounts` (`status: "ACTIVE"`). To add one:
 

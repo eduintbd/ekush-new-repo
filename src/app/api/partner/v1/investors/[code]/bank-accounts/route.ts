@@ -42,13 +42,6 @@ export const POST = partnerRoute<{ code: string }>(async (req, ctx, params) => {
   const body = await readJson(req);
   const scope = await getPartnerScope(ctx);
   const inv = investorInScope(scope, params.code);
-  if (!scope.linked.has(inv.investorCode)) {
-    throw new PartnerError(
-      409,
-      "investor_not_sip_eligible",
-      `${inv.investorCode} has no completed purchase through this agent yet. A bank account for SIP can be added after the first purchase is completed.`,
-    );
-  }
 
   const bankName = str(body, "bankName");
   const accountNumber = str(body, "accountNumber");
@@ -77,7 +70,7 @@ export const POST = partnerRoute<{ code: string }>(async (req, ctx, params) => {
         chequeLeafUrl: cheque?.filePath ?? null,
         agentCode: ctx.agentCode,
       },
-      scope.linked,
+      scope.allowed,
     );
     return {
       status: 201,

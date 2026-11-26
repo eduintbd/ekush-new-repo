@@ -13,6 +13,14 @@
 // approved, the investor must have accepted the SIP terms, and a second open
 // plan in the same fund is refused unless allowDuplicate is sent.
 //
+// Unlike the agent's Start SIP screen, this does NOT wait for the investor's
+// first purchase to settle. The screen lists only commission-linked investors,
+// and that link is created by a nightly job once a first BUY has executed —
+// so an investor whose first order was still awaiting approval could not be
+// given a SIP (Fintra, F0005, 2026-11-26). The office approves the bank
+// account before any mandate is sent, and that is the real gate; the
+// commission link follows on its own when the SIP's first debit executes.
+//
 // The investor then signs the DDI form (GET /sips/{id}/ddi-form) and it is
 // attached with POST /sips/{id}/signed-ddi.
 
@@ -31,13 +39,6 @@ export const POST = partnerRoute(async (req, ctx) => {
   const body = await readJson(req);
   const scope = await getPartnerScope(ctx);
   const inv = investorInScope(scope, body.investorCode);
-  if (!scope.linked.has(inv.investorCode)) {
-    throw new PartnerError(
-      409,
-      "investor_not_sip_eligible",
-      `${inv.investorCode} has no completed purchase through this agent yet. A SIP can be started after the first purchase is completed.`,
-    );
-  }
   const fundCode = str(body, "fundCode").toUpperCase();
   if (!fundCode) throw new PartnerError(400, "validation_failed", "fundCode is required.", { field: "fundCode" });
   const amount = positiveNumber(body, "amount", "amount");
@@ -113,7 +114,7 @@ export const POST = partnerRoute(async (req, ctx) => {
         refuseDuplicate: body.allowDuplicate !== true,
         termsAcceptedAt: new Date(),
       },
-      scope.linked,
+      scope.allowed,
     );
     return answer({
       sipPlanId: result.sipPlanId,
