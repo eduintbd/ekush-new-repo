@@ -92,7 +92,9 @@ export default async function AgentDetailPage({
       where: { id },
       include: {
         terms: { orderBy: { effectiveFrom: "desc" } },
-        investors: { orderBy: { sourcedOn: "desc" }, take: 25 },
+        // No cap: every link must be listed. A `take: 25` here hid older
+        // links (still earning commission) and let the picker re-link them.
+        investors: { orderBy: { sourcedOn: "desc" } },
         commissionRuns: { orderBy: { createdAt: "desc" }, take: 25 },
       },
     })
