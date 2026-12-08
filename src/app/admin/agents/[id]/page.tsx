@@ -1702,6 +1702,14 @@ function BillingPeriodPanel({
         <button className="rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
           Calculate period
         </button>
+        {result && result.legs.length > 0 && (
+          <a
+            href={`/api/admin/agents/${agentId}/commissions/period-excel?from=${encodeURIComponent(fromParam)}&to=${encodeURIComponent(toParam)}`}
+            className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+          >
+            Download period Excel
+          </a>
+        )}
         {isSet && (
           <a
             href={`/admin/agents/${agentId}${asOfParam ? `?asOf=${encodeURIComponent(asOfParam)}` : ""}`}
