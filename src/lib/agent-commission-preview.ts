@@ -240,8 +240,52 @@ export function parseAsOf(raw: string | null | undefined, now: Date = new Date()
   return d > now ? now : d;
 }
 
-function termFor(terms: Term[], category: "equity" | "fixed_income"): Term | null {
+export function termFor(terms: Term[], category: "equity" | "fixed_income"): Term | null {
   return terms.find((t) => t.fundCategory === category) ?? null;
+}
+
+/** The shape of an `AgentTerm` row this module reads. Decimal columns arrive
+ *  as Prisma Decimals; `Number()` handles both those and plain numbers. */
+export type AgentTermRow = {
+  fundCategory: string;
+  upfrontPct: unknown;
+  trailY1PctPa: unknown;
+  trailY2PlusPctPa: unknown;
+  trailFrequency: string | null;
+  clawbackMonths: number;
+  clawbackPct: unknown;
+  effectiveFrom: Date;
+  effectiveTo: Date | null;
+};
+
+/**
+ * Terms as the commission engines read them. `termsAll` is every row;
+ * `termsActive` is the LATEST effective term per category, applied
+ * retroactively (matches the script + admin's stated intent: older rows with
+ * data-entry errors are treated as superseded). Shared by the as-of preview and
+ * the billing-period engine so the two can never disagree on which term is
+ * "current".
+ */
+export function termsFromAgentRows(rows: AgentTermRow[]): { termsAll: Term[]; termsActive: Term[] } {
+  const termsAll: Term[] = rows.map((t) => ({
+    fundCategory: t.fundCategory as "equity" | "fixed_income",
+    upfrontPct: Number(t.upfrontPct),
+    trailY1PctPa: Number(t.trailY1PctPa),
+    trailY2PlusPctPa: Number(t.trailY2PlusPctPa),
+    trailFrequency: (t.trailFrequency === "monthly" ? "monthly" : "quarterly") as TrailFrequency,
+    clawbackMonths: t.clawbackMonths,
+    clawbackPct: Number(t.clawbackPct),
+    effectiveFrom: t.effectiveFrom,
+    effectiveTo: t.effectiveTo,
+  }));
+  const latestByCategory = new Map<"equity" | "fixed_income", Term>();
+  for (const t of termsAll) {
+    const cur = latestByCategory.get(t.fundCategory);
+    if (!cur || t.effectiveFrom > cur.effectiveFrom) {
+      latestByCategory.set(t.fundCategory, t);
+    }
+  }
+  return { termsAll, termsActive: Array.from(latestByCategory.values()) };
 }
 
 /** Calendar periods (months or quarters) spanning [from, to], clamped at
@@ -291,29 +335,7 @@ export async function computeAgentCommissionPreview(
         .sort((a, b) => +b.effectiveFrom - +a.effectiveFrom)[0] ?? null;
   const upfrontSuspendedFrom = activeSuspension ? activeSuspension.effectiveFrom.toISOString().slice(0, 10) : null;
 
-  const termsAll: Term[] = agent.terms.map((t) => ({
-    fundCategory: t.fundCategory as "equity" | "fixed_income",
-    upfrontPct: Number(t.upfrontPct),
-    trailY1PctPa: Number(t.trailY1PctPa),
-    trailY2PlusPctPa: Number(t.trailY2PlusPctPa),
-    trailFrequency: (t.trailFrequency === "monthly" ? "monthly" : "quarterly") as TrailFrequency,
-    clawbackMonths: t.clawbackMonths,
-    clawbackPct: Number(t.clawbackPct),
-    effectiveFrom: t.effectiveFrom,
-    effectiveTo: t.effectiveTo,
-  }));
-
-  // Latest effective term per category — applied retroactively (matches
-  // the script + admin's stated intent: older rows with data-entry errors
-  // are treated as superseded).
-  const latestByCategory = new Map<"equity" | "fixed_income", Term>();
-  for (const t of termsAll) {
-    const cur = latestByCategory.get(t.fundCategory);
-    if (!cur || t.effectiveFrom > cur.effectiveFrom) {
-      latestByCategory.set(t.fundCategory, t);
-    }
-  }
-  const termsActive = Array.from(latestByCategory.values());
+  const { termsAll, termsActive } = termsFromAgentRows(agent.terms);
 
   const investorCodes = Array.from(new Set(agent.investors.map((l) => l.investorCode)));
   if (investorCodes.length === 0) {

@@ -28,7 +28,12 @@ import {
   unlinkInvestor,
   updateAgentTerm,
 } from "@/app/admin/agents/actions";
-import { computeAgentCommissionPreview, parseAsOf } from "@/lib/agent-commission-preview";
+import { computeAgentCommissionPreview, parseAsOf, round2 } from "@/lib/agent-commission-preview";
+import {
+  computeAgentCommissionPeriod,
+  parsePeriod,
+  type PeriodResult,
+} from "@/lib/agent-commission-period";
 import { getPayoutState, listAgentPayments } from "@/lib/commission-payout";
 import { isBlockingWarning } from "@/lib/upfront-watermark";
 import { CommissionBreakdown } from "@/components/commission-breakdown";
@@ -57,6 +62,10 @@ type Search = {
   tempPassword?: string;
   /** Billing cut-off (YYYY-MM-DD) the whole commission panel is computed at. */
   asOf?: string;
+  /** Billing period (YYYY-MM-DD) for the period block — blank = inception. */
+  from?: string;
+  /** Billing period end (YYYY-MM-DD) — blank = today. */
+  to?: string;
 };
 
 const FUND_CATEGORIES = ["equity", "fixed_income"] as const;
@@ -149,6 +158,17 @@ export default async function AgentDetailPage({
   // appear here, in the Excel download, on the agent's own /agent/earnings, and
   // in what gets persisted when the admin clicks "Post these to CommissionRun".
   const preview = await computeAgentCommissionPreview(prisma, agent.id, asOf).catch(() => null);
+
+  // Billing period — a second, independent question: "what was earned between
+  // START and END?" Viewed beside the cut-off figures, never posted from.
+  const period = parsePeriod(sp.from, sp.to);
+  const periodResult = await computeAgentCommissionPeriod(prisma, agent.id, period).catch(() => null);
+  const periodQs = [
+    sp.from ? `from=${encodeURIComponent(sp.from)}` : "",
+    sp.to ? `to=${encodeURIComponent(sp.to)}` : "",
+  ]
+    .filter(Boolean)
+    .join("&");
 
   // Payout panel inputs. The billing cut-off defaults to the as-of date so the
   // accountant accrues exactly the period they just looked at.
@@ -655,10 +675,19 @@ export default async function AgentDetailPage({
 
         <MethodologyPanel />
 
+        <BillingPeriodPanel
+          agentId={agent.id}
+          result={periodResult}
+          fromParam={sp.from ?? ""}
+          toParam={sp.to ?? ""}
+          asOfParam={sp.asOf ?? ""}
+        />
+
         <CommissionPreviewPanel
           agentId={agent.id}
           preview={preview}
           asOfParam={sp.asOf ?? ""}
+          periodQs={periodQs}
           canPost={canPost}
         />
 
@@ -1142,16 +1171,24 @@ function CommissionPreviewPanel({
   agentId,
   preview,
   asOfParam,
+  periodQs,
   canPost,
 }: {
   agentId: string;
   preview: Awaited<ReturnType<typeof computeAgentCommissionPreview>> | null;
   /** Raw ?asOf= as typed in the URL — "" when the page is on "today". */
   asOfParam: string;
+  /** `from=…&to=…` of the billing-period block, carried so recalculating the
+   *  cut-off does not wipe the period the accountant just set. */
+  periodQs: string;
   /** Viewer is the accountant. The server action refuses anyone else anyway;
    *  hiding the buttons stops the rest of the office trying. */
   canPost: boolean;
 }) {
+  const periodPair = periodQs
+    .split("&")
+    .filter(Boolean)
+    .map((kv) => kv.split("=").map(decodeURIComponent) as [string, string]);
   if (!preview) {
     return (
       <Section title="Calculate as of">
@@ -1198,12 +1235,15 @@ function CommissionPreviewPanel({
             className="mt-1 rounded-md border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
           />
         </label>
+        {periodPair.map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
         <button className="rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
           Recalculate
         </button>
         {backdated && (
           <a
-            href={`/admin/agents/${agentId}`}
+            href={`/admin/agents/${agentId}${periodQs ? `?${periodQs}` : ""}`}
             className="text-[11px] text-zinc-500 underline hover:text-zinc-700 dark:hover:text-zinc-300"
           >
             back to today
@@ -1602,6 +1642,310 @@ function countPostable(
 ): number {
   // Trail only — upfront is posted via the watermark path (postAgentUpfront).
   return preview.trailRows.filter((r) => !r.partial).length;
+}
+
+/**
+ * Billing period — "what did this agent earn between START and END?"
+ *
+ * Deliberately separate from the cut-off panel below it. The cut-off answers
+ * "what is owed as of a date" and is what Excel and the Post buttons use; this
+ * answers the accountant's period question and writes nothing. See
+ * `agent-commission-period.ts` for the rules agreed on 2026-12-08.
+ */
+function BillingPeriodPanel({
+  agentId,
+  result,
+  fromParam,
+  toParam,
+  asOfParam,
+}: {
+  agentId: string;
+  result: PeriodResult | null;
+  fromParam: string;
+  toParam: string;
+  /** Carried as a hidden field so recalculating the period keeps the cut-off. */
+  asOfParam: string;
+}) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const fmtDay = (d: Date) => d.toISOString().slice(0, 10);
+  const pct = (r: number, dp = 4) => `${(r * 100).toFixed(dp)}%`;
+  const startLabel = result?.period.start ? fmtDay(result.period.start) : "inception";
+  const endLabel = result ? fmtDay(result.period.end) : todayIso;
+  const isSet = fromParam !== "" || toParam !== "";
+  const cell = "py-1.5 pr-3 text-right tabular-nums";
+  const head = "py-1.5 pr-3 text-right";
+
+  return (
+    <Section title={`Billing period — ${startLabel} → ${endLabel}`}>
+      <form method="GET" className="mb-3 flex flex-wrap items-end gap-2">
+        <label className="block">
+          <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Start</span>
+          <input
+            type="date"
+            name="from"
+            defaultValue={fromParam}
+            max={todayIso}
+            className="mt-1 rounded-md border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-[10px] uppercase tracking-wider text-zinc-500">End</span>
+          <input
+            type="date"
+            name="to"
+            defaultValue={toParam}
+            max={todayIso}
+            className="mt-1 rounded-md border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+          />
+        </label>
+        {asOfParam && <input type="hidden" name="asOf" value={asOfParam} />}
+        <button className="rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+          Calculate period
+        </button>
+        {isSet && (
+          <a
+            href={`/admin/agents/${agentId}${asOfParam ? `?asOf=${encodeURIComponent(asOfParam)}` : ""}`}
+            className="text-[11px] text-zinc-500 underline hover:text-zinc-700 dark:hover:text-zinc-300"
+          >
+            clear
+          </a>
+        )}
+        <span className="text-[11px] text-zinc-500">
+          Blank start = from inception; blank end = today. Upfront and trail below are earned INSIDE
+          this window only. This block is for viewing — Excel and the Post buttons use the billing
+          cut-off further down.
+        </span>
+      </form>
+
+      {result?.period.error && (
+        <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          {result.period.error}
+        </p>
+      )}
+
+      {!result ? (
+        <p className="text-sm text-red-700 dark:text-red-300">
+          Period calculation failed — see server logs. The portal database may be unreachable.
+        </p>
+      ) : result.legs.length === 0 ? (
+        <p className="text-sm text-zinc-500">
+          No linked investor has an executed transaction on or before {endLabel}.
+        </p>
+      ) : (
+        <>
+          {result.replayError && (
+            <p className="mb-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+              Upfront replay failed, so period upfront reads 0: {result.replayError}
+            </p>
+          )}
+          {!result.upfrontEntitledAtEnd && (
+            <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              Upfront was SUSPENDED on {endLabel}. The upfront figure below is what the replay
+              earned; under suspension it is forfeited and would not be paid.
+            </p>
+          )}
+          {result.unratedFunds.length > 0 && (
+            <p className="mb-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+              New money went into {result.unratedFunds.join(", ")} but no commission term covers
+              that fund on {endLabel} — that money earned no upfront.
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <PeriodStat label="Inflow in period" value={formatBdt(result.totals.inflow)} hint={`${result.totals.txCount} trade(s) · outflow ${formatBdt(result.totals.outflow)}`} muted />
+            <PeriodStat label="New money (upfront base)" value={formatBdt(result.newMoney)} hint={`book peak ${formatBdt(result.peakBefore)} → ${formatBdt(result.peakEnd)}`} muted />
+            <PeriodStat label="Upfront earned" value={formatBdt(result.totals.upfront)} hint={result.newMoney > 0 ? `at ${pct(result.blendedPct)}${result.cipOffset > 0 ? ` · CIP excl ${formatBdt(result.cipOffset)}` : ""}` : "no new high in the window"} />
+            <PeriodStat label="Trail earned" value={formatBdt(result.totals.trail)} hint={`${result.trailRows.length} row(s) · days ÷ 365`} />
+            <PeriodStat label="Total for period" value={formatBdt(result.totals.total)} hint="upfront + trail, before withholding" emphasis />
+          </div>
+
+          <div className="mt-4 overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
+            <table className="min-w-full divide-y divide-zinc-200 text-xs dark:divide-zinc-800">
+              <caption className="px-3 py-2 text-left text-[11px] text-zinc-500">
+                Per investor × fund. # txns, inflow and outflow count trades inside the window only.
+                Net principal is cumulative to {endLabel}. New money is the part of the book&apos;s new
+                high this investor&apos;s purchase caused; the rate is the term in force on {endLabel}.
+              </caption>
+              <thead className="bg-zinc-50 text-left text-[10px] uppercase tracking-wider text-zinc-500 dark:bg-zinc-950">
+                <tr>
+                  <th className="py-1.5 pr-3 pl-3">Investor</th>
+                  <th className="py-1.5 pr-3">Fund</th>
+                  <th className={head}># txns</th>
+                  <th className={head}>Inflow</th>
+                  <th className={head}>Outflow</th>
+                  <th className={head}>Net principal</th>
+                  <th className={head}>New money</th>
+                  <th className={head}>Rate</th>
+                  <th className={head}>Upfront</th>
+                  <th className={head}>Trail</th>
+                  <th className={head}>Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {result.legs.map((l) => (
+                  <tr key={`${l.investorCode}|${l.fundCode}`}>
+                    <td className="py-1.5 pr-3 pl-3">
+                      <span className="font-mono">{l.investorCode}</span>
+                      {l.investorName && <span className="ml-1.5 text-zinc-500">{l.investorName}</span>}
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono">{l.fundCode}</td>
+                    <td className={cell}>{l.txCount || "—"}</td>
+                    <td className={cell}>{l.inflow ? formatBdt(l.inflow) : "—"}</td>
+                    <td className={cell}>{l.outflow ? formatBdt(l.outflow) : "—"}</td>
+                    <td className={cell}>{formatBdt(l.netPrincipalEnd)}</td>
+                    <td className={cell}>{l.newMoney > 0 ? formatBdt(l.newMoney) : "—"}</td>
+                    <td className={cell}>{pct(l.upfrontPct)}</td>
+                    <td className={cell}>{l.upfront > 0 ? formatBdt(l.upfront) : "—"}</td>
+                    <td className={cell}>{l.trail > 0 ? formatBdt(l.trail) : "—"}</td>
+                    <td className={`${cell} font-medium`}>{formatBdt(round2(l.upfront + l.trail))}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-zinc-50 text-[11px] font-medium dark:bg-zinc-950">
+                <tr>
+                  <td className="py-1.5 pr-3 pl-3" colSpan={2}>Total</td>
+                  <td className={cell}>{result.totals.txCount}</td>
+                  <td className={cell}>{formatBdt(result.totals.inflow)}</td>
+                  <td className={cell}>{formatBdt(result.totals.outflow)}</td>
+                  <td className={cell}>{formatBdt(result.netPrincipalEnd)}</td>
+                  <td className={cell}>{formatBdt(result.newMoney)}</td>
+                  <td className={cell}>{result.newMoney > 0 ? pct(result.blendedPct) : "—"}</td>
+                  <td className={cell}>{formatBdt(result.totals.upfront)}</td>
+                  <td className={cell}>{formatBdt(result.totals.trail)}</td>
+                  <td className={cell}>{formatBdt(result.totals.total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <details className="mt-3 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+            <summary className="cursor-pointer font-semibold uppercase tracking-wider text-zinc-500">
+              Trail detail — {result.trailRows.length} row(s), computed on the window
+            </summary>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Trail = average of (units held × NAV) over the NAV days inside the window × annual rate ×
+              days ÷ 365. A window that crosses the investor&apos;s 12-month anniversary is split: Y1
+              rate before it, Y2+ rate from it. Rows with 0 NAV days earned nothing.
+            </p>
+            <div className="mt-2 overflow-x-auto">
+              <table className="min-w-full divide-y divide-zinc-200 text-[11px] dark:divide-zinc-800">
+                <thead className="text-left text-[10px] uppercase tracking-wider text-zinc-500">
+                  <tr>
+                    <th className="py-1 pr-3">Investor</th>
+                    <th className="py-1 pr-3">Fund</th>
+                    <th className="py-1 pr-3">Window</th>
+                    <th className="py-1 pr-3 text-right">Days</th>
+                    <th className="py-1 pr-3">Tier</th>
+                    <th className="py-1 pr-3 text-right">Rate p.a.</th>
+                    <th className="py-1 pr-3 text-right">NAV days</th>
+                    <th className="py-1 pr-3 text-right">Avg units</th>
+                    <th className="py-1 pr-3 text-right">Avg NAV</th>
+                    <th className="py-1 pr-3 text-right">Avg value</th>
+                    <th className="py-1 pr-3 text-right">Trail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {result.trailRows.map((r, i) => (
+                    <tr key={i} className={r.navPoints === 0 ? "text-zinc-400" : ""}>
+                      <td className="py-1 pr-3 font-mono">{r.investorCode}</td>
+                      <td className="py-1 pr-3 font-mono">{r.fundCode}</td>
+                      <td className="py-1 pr-3 whitespace-nowrap">{fmtDay(r.windowStart)} → {fmtDay(r.windowEnd)}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.days}</td>
+                      <td className="py-1 pr-3">{r.tier}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{pct(r.ratePa, 2)}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.navPoints}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.avgUnits.toFixed(4)}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.avgNav.toFixed(4)}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{formatBdt(r.avgValue)}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.trail > 0 ? formatBdt(r.trail) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          {result.trace.length > 0 && (
+            <details className="mt-3 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+              <summary className="cursor-pointer font-semibold uppercase tracking-wider text-zinc-500">
+                Upfront replay — {result.trace.length} movement(s) inside the window
+              </summary>
+              <p className="mt-1 text-[11px] text-zinc-500">
+                The book&apos;s net principal replayed from inception; only movements inside the window
+                are listed. &quot;New money&quot; is the part above both the running peak and the peak
+                already reached before {startLabel === "inception" ? "the first trade" : startLabel} (
+                {formatBdt(result.peakBefore)}).
+              </p>
+              <div className="mt-2 overflow-x-auto">
+                <table className="min-w-full divide-y divide-zinc-200 text-[11px] dark:divide-zinc-800">
+                  <thead className="text-left text-[10px] uppercase tracking-wider text-zinc-500">
+                    <tr>
+                      <th className="py-1 pr-3">Date</th>
+                      <th className="py-1 pr-3">Investor</th>
+                      <th className="py-1 pr-3">Fund</th>
+                      <th className="py-1 pr-3">Move</th>
+                      <th className="py-1 pr-3 text-right">Amount</th>
+                      <th className="py-1 pr-3 text-right">Running</th>
+                      <th className="py-1 pr-3 text-right">Peak</th>
+                      <th className="py-1 pr-3 text-right">New money</th>
+                      <th className="py-1 pr-3 text-right">Upfront</th>
+                      <th className="py-1 pr-3">Why</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {result.trace.map((s, i) => (
+                      <tr key={i}>
+                        <td className="py-1 pr-3 whitespace-nowrap">{fmtDay(s.date)}</td>
+                        <td className="py-1 pr-3 font-mono">{s.investorCode}</td>
+                        <td className="py-1 pr-3 font-mono">{s.fundCode}</td>
+                        <td className="py-1 pr-3">{s.source === "cip" ? "CIP" : s.direction}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{formatBdt(s.delta)}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{formatBdt(s.running)}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{formatBdt(s.peak)}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{s.newMoney > 0 ? formatBdt(s.newMoney) : "—"}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{s.upfront > 0 ? formatBdt(s.upfront) : "—"}</td>
+                        <td className="py-1 pr-3 text-zinc-500">{s.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function PeriodStat({
+  label,
+  value,
+  hint,
+  muted,
+  emphasis,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  muted?: boolean;
+  emphasis?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-md border p-3 ${
+        emphasis
+          ? "border-zinc-900 dark:border-zinc-100"
+          : "border-zinc-200 dark:border-zinc-800"
+      }`}
+    >
+      <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
+      <p className={`mt-1 text-lg tabular-nums ${muted ? "text-zinc-600 dark:text-zinc-300" : "font-semibold"}`}>
+        {value}
+      </p>
+      {hint && <p className="mt-0.5 text-[10px] text-zinc-500">{hint}</p>}
+    </div>
+  );
 }
 
 function Section({
